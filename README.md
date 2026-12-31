@@ -3,6 +3,9 @@
 [![CI](https://github.com/kovaacs/mks7_clap_controller/actions/workflows/ci.yml/badge.svg)](https://github.com/kovaacs/mks7_clap_controller/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/kovaacs/mks7_clap_controller)](https://github.com/kovaacs/mks7_clap_controller/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Rust](https://img.shields.io/badge/Rust-000000?logo=rust&logoColor=white)
+![CLAP](https://img.shields.io/badge/plug--in-CLAP-7B3FE4)
+![macOS Apple Silicon](https://img.shields.io/badge/macOS-Apple_Silicon-000000?logo=apple&logoColor=white)
 
 An Apple Silicon macOS CLAP plug-in bundle for editing the Roland MKS-7 from compatible CLAP hosts.
 It exposes the MKS-7's synthesis parameters as automatable, modulatable controls and saves their
