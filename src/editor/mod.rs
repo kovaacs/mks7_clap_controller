@@ -8,7 +8,6 @@ use crate::edits::EditQueue;
 use crate::midi::MidiBackend;
 use crate::model::*;
 use crate::{Mks7MainThread, Mks7Shared, display_text};
-use baseview::WindowHandle;
 use baseview::dpi::LogicalSize;
 use clack_extensions::gui::{
     GuiApiType, GuiConfiguration, GuiSize, HostGui, PluginGuiImpl, Window,
@@ -16,7 +15,7 @@ use clack_extensions::gui::{
 use clack_extensions::params::HostParams;
 use clack_plugin::prelude::*;
 use egui::{Align2, Rect, Response, Sense, Ui, ViewportCommand, pos2, vec2};
-use egui_baseview::{EguiWindow, EguiWindowSettings, KeyCapture};
+use egui_baseview::{EguiWindow, EguiWindowSettings, Frame, KeyCapture};
 use layout::{Control, Kind, Panel};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -70,7 +69,6 @@ pub struct App {
     picker_open: bool,
     picker_scroll: usize,
     applied_zoom: u8,
-    snapshot: Vec<f64>,
     text_ok: bool,
     /// Trackpad scrolling not yet turned into whole steps, in points, and the
     /// control it was collected over.
@@ -134,7 +132,6 @@ impl App {
             readout: None,
             picker_open: false,
             picker_scroll: 0,
-            snapshot: Vec::new(),
             text_ok: false,
             scroll_rest: 0.0,
             scroll_target: u32::MAX,
@@ -181,7 +178,7 @@ impl App {
         key: impl std::hash::Hash + std::fmt::Debug,
         sense: Sense,
     ) -> Option<Response> {
-        (!self.picker_open).then(|| ui.interact(rect, ui.id().with(key), sense))
+        (!self.picker_open).then(|| ui.interact(rect, ui.scope_id().with(key), sense))
     }
 }
 
@@ -222,44 +219,6 @@ fn frame(ui: &mut Ui, app: &mut App) {
         } else {
             app.state.set_ui_zoom(app.applied_zoom);
         }
-    }
-
-    // The frame callback runs on a timer; repaint only when something visible changed.
-    let state = &app.state;
-    let current = app
-        .panel
-        .controls
-        .iter()
-        .flat_map(|control| {
-            [
-                state.get_value(control.id).unwrap_or(0.0),
-                state.modulation(control.id),
-            ]
-        })
-        .chain([
-            state.get_value(CHANNEL_PARAMETER_ID).unwrap_or(0.0),
-            state.output_index() as f64,
-            app.applied_zoom as f64,
-        ]);
-    let mut changed = false;
-    let mut length = 0;
-    for (index, value) in current.enumerate() {
-        length = index + 1;
-        match app.snapshot.get_mut(index) {
-            Some(old) if *old == value => {}
-            Some(old) => {
-                *old = value;
-                changed = true;
-            }
-            None => {
-                app.snapshot.push(value);
-                changed = true;
-            }
-        }
-    }
-    app.snapshot.truncate(length);
-    if changed {
-        ui.ctx().request_repaint();
     }
 
     draw(ui, app);
@@ -364,7 +323,7 @@ fn draw(ui: &mut Ui, app: &mut App) {
 
     // MIDI output picker.
     let output = panel.output.shrink2(vec2(0.0, 4.0));
-    let output_response = ui.interact(c.rect(output), ui.id().with("output"), Sense::click());
+    let output_response = ui.interact(c.rect(output), ui.scope_id().with("output"), Sense::click());
     widgets::display(&c, output);
     let output_name = app.midi.name(app.state.output_index()).to_owned();
     c.text(
@@ -672,7 +631,7 @@ fn picker(ui: &Ui, c: &Canvas, app: &mut App, anchor: Rect, anchor_clicked: bool
         );
         let response = ui.interact(
             c.rect(rect),
-            ui.id().with(("output", index)),
+            ui.scope_id().with(("output", index)),
             Sense::click(),
         );
         if response.hovered() {
@@ -705,48 +664,62 @@ fn picker(ui: &Ui, c: &Canvas, app: &mut App, anchor: Rect, anchor_clicked: bool
     }
 }
 
+impl egui_baseview::App for App {
+    fn build(
+        &mut self,
+        ctx: egui::Context,
+        frame: &mut Frame,
+    ) -> Result<(), baseview::HandlerError> {
+        self.text_ok = install_fonts(&ctx);
+        // Zoom goes through the host, which must approve the new size first.
+        ctx.options_mut(|options| options.zoom_with_keyboard = false);
+        // The panel has no text entry: leave every key to the host.
+        frame.set_key_capture(KeyCapture::IgnoreAll);
+        Ok(())
+    }
+
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut Frame) {
+        frame(ui, self);
+    }
+}
+
 /// An open editor window. Dropping it closes the window.
 pub struct Editor {
-    handle: WindowHandle,
+    window: Option<baseview::Window>,
     edits: Arc<EditQueue>,
     host: HostLink,
 }
 
 impl Editor {
-    fn open(parent: &Window, shared: &Mks7Shared, host: HostLink) -> Self {
+    fn open(parent: &Window, shared: &Mks7Shared, host: HostLink) -> Result<Self, baseview::Error> {
         let (width, height) = Panel::window_size(shared.state.part, shared.state.ui_zoom());
         let settings = EguiWindowSettings::new()
-            .with_tile("MKS-7 Controller")
-            .with_size(LogicalSize::new(width as f64, height as f64));
+            .with_title("MKS-7 Controller")
+            .with_size(LogicalSize::new(width as f64, height as f64))
+            .with_parent(parent)
+            // The window redraws when the state changes, whoever changed it.
+            .with_repaint_notifier(shared.state.repaint.clone());
         let app = App::new(
             Arc::clone(&shared.state),
             Arc::clone(&shared.midi),
             Arc::clone(&shared.edits),
             Some(host.clone()),
         );
-        let handle = EguiWindow::open_parented(
-            parent,
-            settings,
-            app,
-            |ctx, commands, app: &mut App| {
-                app.text_ok = install_fonts(ctx);
-                // The panel has no text entry: leave every key to the host.
-                commands.set_key_capture(KeyCapture::IgnoreAll);
-            },
-            |_, _, _| {},
-            |ui, _commands, app: &mut App| frame(ui, app),
-        );
-        Self {
-            handle,
+        // Draw the current state at once, whatever an earlier window left in the flag.
+        shared.state.repaint.request_repaint();
+        let window = EguiWindow::create(settings, app)?;
+        Ok(Self {
+            window: Some(window),
             edits: Arc::clone(&shared.edits),
             host,
-        }
+        })
     }
 }
 
 impl Drop for Editor {
     fn drop(&mut self) {
-        self.handle.close();
+        // Close the window before ending gestures, so it cannot start another one.
+        drop(self.window.take());
         // AppKit may release the view (and `App` with it) later, so do not rely on
         // `App::drop`: end any drag here and get it to the host while it is reachable.
         self.edits.end_all_gestures();
@@ -816,8 +789,9 @@ impl PluginGuiImpl for Mks7MainThread<'_> {
         };
         // Close a previous window first: its drop ends every open gesture.
         self.editor.take();
-        self.editor
-            .replace(Some(Editor::open(&window, self.shared, link)));
+        let editor = Editor::open(&window, self.shared, link)
+            .map_err(|_| PluginError::Message("Could not open the editor window"))?;
+        self.editor.replace(Some(editor));
         Ok(())
     }
 
@@ -825,6 +799,7 @@ impl PluginGuiImpl for Mks7MainThread<'_> {
         Ok(())
     }
 
+    // On macOS, baseview shows and hides only windows of its own, never an embedded view.
     fn show(&self) -> Result<(), PluginError> {
         Ok(())
     }
@@ -857,7 +832,9 @@ mod tests {
             events,
             ..Default::default()
         };
-        let output = ctx.run_ui(input, |ui| frame(ui, app));
+        let mut output = ctx.run_ui(input, |ui| frame(ui, app));
+        // egui asserts that texture updates are handled; these tests have no renderer.
+        output.textures_delta.clear();
         ctx.tessellate(output.shapes, output.pixels_per_point).len()
     }
 
@@ -987,6 +964,7 @@ mod tests {
             unit,
             delta: vec2(0.0, y),
             phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
             modifiers: Default::default(),
         };
         run(&ctx, &mut app, vec![egui::Event::PointerMoved(over)]);
@@ -1017,6 +995,7 @@ mod tests {
             unit: egui::MouseWheelUnit::Point,
             delta: vec2(0.0, 20.0),
             phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
             modifiers: Default::default(),
         };
         run(&ctx, &mut app, vec![egui::Event::PointerMoved(first)]);
@@ -1051,6 +1030,7 @@ mod tests {
                 unit: egui::MouseWheelUnit::Line,
                 delta: vec2(1.0, 0.0),
                 phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
                 modifiers: Default::default(),
             }],
         );
@@ -1072,7 +1052,7 @@ mod tests {
     fn fit_keeps_the_longest_prefix_that_fits() {
         let ctx = egui::Context::default();
         assert!(install_fonts(&ctx));
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
             let painter = ui.painter().clone();
             let c = Canvas {
                 painter: &painter,
@@ -1102,6 +1082,7 @@ mod tests {
             assert!(width(&longer) > 120.0, "{longer} would also fit");
             assert_eq!(c.fit(name, 11.0, 1.0), "");
         });
+        output.textures_delta.clear();
     }
 
     #[test]
@@ -1196,26 +1177,29 @@ mod tests {
                 .collect(),
                 ..Default::default()
             };
-            let output = ctx.run_ui(input, |ui| frame(ui, &mut app));
+            let mut output = ctx.run_ui(input, |ui| frame(ui, &mut app));
             let mut atlas: Vec<egui::Color32> = Vec::new();
             let mut atlas_size = [0usize; 2];
-            for (_, delta) in &output.textures_delta.set {
+            let font_atlas = output.textures_delta.set.get(&egui::TextureId::default());
+            for delta in font_atlas.into_iter().flatten() {
                 let egui::ImageData::Color(image) = &delta.image;
+                let size = image.resolution();
                 match delta.pos {
                     None => {
-                        atlas_size = image.size;
-                        atlas = image.pixels.clone();
+                        atlas_size = size;
+                        atlas = image.pixels().to_vec();
                     }
                     Some([x, y]) => {
-                        for row in 0..image.size[1] {
-                            for column in 0..image.size[0] {
+                        for row in 0..size[1] {
+                            for column in 0..size[0] {
                                 atlas[(y + row) * atlas_size[0] + x + column] =
-                                    image.pixels[row * image.size[0] + column];
+                                    image.pixels()[row * size[0] + column];
                             }
                         }
                     }
                 }
             }
+            output.textures_delta.clear();
 
             let (w, h) = (
                 (width as f32 * SCALE) as usize,
