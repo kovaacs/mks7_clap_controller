@@ -500,6 +500,7 @@ impl PluginMainThreadParams for Mks7MainThread<'_> {
             CHANNEL_PARAMETER_ID => 16.0,
             MIDI_OUTPUT_PARAMETER_ID => self.shared.midi.count().saturating_sub(1) as f64,
             RANGE_PARAMETER_ID => 2.0,
+            SUB_LEVEL_PARAMETER_ID if part.has_sub_level() => 3.0,
             WHOLE_MODE_PARAMETER_ID
             | PULSE_PARAMETER_ID
             | SAW_PARAMETER_ID

@@ -169,6 +169,15 @@ fn descriptors_parameters_ports_and_remote_pages_are_stable() {
             );
         }
 
+        if index < 2 {
+            // Sub Level text is limited to its four hardware steps.
+            assert_eq!(
+                params.text_to_value(&handle, ClapId::new(14), c"3"),
+                Some(3.0)
+            );
+            assert_eq!(params.text_to_value(&handle, ClapId::new(14), c"4"), None);
+        }
+
         let mut text = [0; 32];
         if index == 0 {
             assert_eq!(
