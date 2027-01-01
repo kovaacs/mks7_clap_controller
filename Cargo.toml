@@ -21,15 +21,15 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-clack-plugin = { git = "https://github.com/prokopyl/clack.git", rev = "c5975f9f89f0953b00768680357985d46178078a", version = "0.2.0" }
-clack-extensions = { git = "https://github.com/prokopyl/clack.git", rev = "c5975f9f89f0953b00768680357985d46178078a", version = "0.2.0", features = ["clack-plugin", "gui", "raw-window-handle_06", "note-ports", "params", "remote-controls", "state"] }
-baseview = { version = "=0.2.2", features = ["opengl"] }
-egui-baseview = { version = "=0.6.0", default-features = false, features = ["opengl"] }
-egui = { version = "=0.35.0", default-features = false }
+clack-plugin = { git = "https://github.com/prokopyl/clack.git", rev = "27ca28391b57a61bad4bb5099288a7bf9247350d", version = "0.2.0" }
+clack-extensions = { git = "https://github.com/prokopyl/clack.git", rev = "27ca28391b57a61bad4bb5099288a7bf9247350d", version = "0.2.0", features = ["clack-plugin", "gui", "raw-window-handle_06", "note-ports", "params", "remote-controls", "state"] }
+baseview = { version = "=0.4.2", features = ["opengl"] }
+egui-baseview = { version = "=0.10.0", default-features = false, features = ["opengl", "log"] }
+egui = { version = "=0.38.1", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 coremidi = "0.9.2"
 
 [dev-dependencies]
-clack-host = { git = "https://github.com/prokopyl/clack.git", rev = "c5975f9f89f0953b00768680357985d46178078a", version = "0.2.0", features = ["clack-plugin"] }
-clack-extensions = { git = "https://github.com/prokopyl/clack.git", rev = "c5975f9f89f0953b00768680357985d46178078a", version = "0.2.0", features = ["clack-host", "clack-plugin", "gui", "note-ports", "params", "remote-controls", "state"] }
+clack-host = { git = "https://github.com/prokopyl/clack.git", rev = "27ca28391b57a61bad4bb5099288a7bf9247350d", version = "0.2.0", features = ["clack-plugin"] }
+clack-extensions = { git = "https://github.com/prokopyl/clack.git", rev = "27ca28391b57a61bad4bb5099288a7bf9247350d", version = "0.2.0", features = ["clack-host", "clack-plugin", "gui", "note-ports", "params", "remote-controls", "state"] }

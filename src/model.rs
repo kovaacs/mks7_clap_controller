@@ -142,6 +142,8 @@ pub struct State {
     bass_waveform_dirty: AtomicBool,
     authoritative: AtomicBool,
     ui_zoom: AtomicU8,
+    /// Set on every change, so an open editor window redraws.
+    pub repaint: egui_baseview::RepaintNotifier,
 }
 
 impl State {
@@ -177,6 +179,7 @@ impl State {
             bass_waveform_dirty: AtomicBool::new(false),
             authoritative: AtomicBool::new(false),
             ui_zoom: AtomicU8::new(DEFAULT_UI_ZOOM),
+            repaint: egui_baseview::RepaintNotifier::new(),
         }
     }
 
@@ -192,8 +195,10 @@ impl State {
     }
 
     pub fn set_ui_zoom(&self, index: u8) {
-        self.ui_zoom
-            .store(index.min(UI_ZOOM_STEPS as u8 - 1), RELAXED);
+        let index = index.min(UI_ZOOM_STEPS as u8 - 1);
+        if self.ui_zoom.swap(index, RELAXED) != index {
+            self.repaint.request_repaint();
+        }
     }
 
     pub fn modulation(&self, id: u32) -> f64 {
@@ -253,6 +258,15 @@ impl State {
     }
 
     pub fn apply_value(&self, id: u32, value: f64, output_count: usize) {
+        let before = self.get_value(id);
+        self.store_value(id, value, output_count);
+        // After the store, so a redraw never reads the old value.
+        if self.get_value(id) != before {
+            self.repaint.request_repaint();
+        }
+    }
+
+    fn store_value(&self, id: u32, value: f64, output_count: usize) {
         if (id as usize) < self.part.parameters().len() {
             let index = id as usize;
             let value = if id == SUB_LEVEL_PARAMETER_ID && self.part.has_sub_level() {
@@ -373,6 +387,7 @@ impl State {
             && self.modulations[id as usize].swap(amount) != amount
         {
             self.dirty[id as usize].store(true, RELAXED);
+            self.repaint.request_repaint();
         }
     }
 
@@ -739,6 +754,7 @@ impl State {
         self.bass_waveform_dirty.store(false, RELAXED);
         self.authoritative.store(true, RELAXED);
         self.mark_all_dirty();
+        self.repaint.request_repaint();
         Ok(())
     }
 }
